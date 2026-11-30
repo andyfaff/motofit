@@ -2289,24 +2289,24 @@ Function/t createFizzyCommand(type)
 End
 
 Function positioner(posNum)
-       //creates a drive command to send to sics for pre defined positions.
-       //intended to work with a sample changer.
-       //could be adapted to add extra stuff (e.g. temp control, omega_2theta, etc
-       Variable posnum
-       Wave/t/z position_listwave = root:packages:platypus:SICS:position_listwave
-       Wave/z position_selwave = root:packages:platypus:SICS:position_selwave
-       string sxmode, szmode
-       string cmd = ""
-       variable isRelative, desiredposition
-       if(!waveexists(position_listwave) || !waveexists(position_selwave))
-               return 1
-       endif
-       if(posNum < 0 || posNum > dimsize(position_listwave, 0) - 1)
-               return 1
-       endif
-       posnum = trunc(posnum)
-       szmode = getdimlabel(position_listwave, 1, 3)
-       sxmode = getdimlabel(position_listwave, 1, 1)
+   //creates a drive command to send to sics for pre defined positions.
+   //intended to work with a sample changer.
+   //could be adapted to add extra stuff (e.g. temp control, omega_2theta, etc
+   Variable posnum
+   Wave/t/z position_listwave = root:packages:platypus:SICS:position_listwave
+   Wave/z position_selwave = root:packages:platypus:SICS:position_selwave
+   string sxmode, szmode
+   string cmd = ""
+   variable isRelative, desiredposition
+   if(!waveexists(position_listwave) || !waveexists(position_selwave))
+           return 1
+   endif
+   if(posNum < 0 || posNum > dimsize(position_listwave, 0) - 1)
+           return 1
+   endif
+   posnum = trunc(posnum)
+   szmode = getdimlabel(position_listwave, 1, 3)
+   sxmode = getdimlabel(position_listwave, 1, 1)
 	
 	//samplename
 	if(strlen(position_listwave[posnum][9]))
@@ -2315,58 +2315,58 @@ Function positioner(posNum)
 	
 	cmd += "drive "
 	
-       //sx | sxtop
-       isrelative = 2^4 & position_selwave[posnum][2]
-       if(isRelative)
-               desiredposition = getpos(sxmode) + str2num(position_listwave[posnum][1])
-       else
-               desiredposition =  str2num(position_listwave[posnum][1])
-       endif
-       if(checkDrive(sxmode, desiredposition))
-               return 1
-       endif
-       cmd += " " + sxmode + " " + num2str(desiredposition)
+   //sx | sxtop
+   isrelative = 2^4 & position_selwave[posnum][2]
+   if(isRelative)
+           desiredposition = getpos(sxmode) + str2num(position_listwave[posnum][1])
+   else
+           desiredposition =  str2num(position_listwave[posnum][1])
+   endif
+   if(checkDrive(sxmode, desiredposition))
+           return 1
+   endif
+   cmd += " " + sxmode + " " + num2str(desiredposition)
 
-       //sz | sztop
-       isrelative = 2^4 & position_selwave[posnum][4]
-       if(isRelative)
-               desiredposition = getpos(szmode) + str2num(position_listwave[posnum][3])
-       else
-               desiredposition =  str2num(position_listwave[posnum][3])
-       endif
-       if(checkDrive(szmode, desiredposition))
-               return 1
-       endif
-       cmd += " " + szmode + " " + num2str(desiredposition)
+   //sz | sztop
+   isrelative = 2^4 & position_selwave[posnum][4]
+   if(isRelative)
+           desiredposition = getpos(szmode) + str2num(position_listwave[posnum][3])
+   else
+           desiredposition =  str2num(position_listwave[posnum][3])
+   endif
+   if(checkDrive(szmode, desiredposition))
+           return 1
+   endif
+   cmd += " " + szmode + " " + num2str(desiredposition)
 
-       //sth
-       isrelative = 2^4 & position_selwave[posnum][6]
-       if(isRelative)
-              desiredposition = getpos("sth") + str2num(position_listwave[posnum][5]) //relative move is relative to current posn.
-       else
-               desiredposition =  str2num(position_listwave[posnum][5])
-       endif
-       if(checkDrive("sth", desiredposition))
-               return 1
-       endif
-       cmd += " sth " + num2str(desiredposition)
+   //sth
+   isrelative = 2^4 & position_selwave[posnum][6]
+   if(isRelative)
+          desiredposition = getpos("sth") + str2num(position_listwave[posnum][5]) //relative move is relative to current posn.
+   else
+           desiredposition =  str2num(position_listwave[posnum][5])
+   endif
+   if(checkDrive("sth", desiredposition))
+           return 1
+   endif
+   cmd += " sth " + num2str(desiredposition)
 
-       //sphi
-       isrelative = 2^4 & position_selwave[posnum][8]
-       if(isRelative)
-               desiredposition = getpos("sphi") + str2num(position_listwave[posnum][7])
-       else
-               desiredposition =  str2num(position_listwave[posnum][7])
-       endif
-       if(checkDrive("sphi", desiredposition))
-               return 1
-       endif
-       cmd += " sphi " + num2str(desiredposition)
+   //sphi
+   isrelative = 2^4 & position_selwave[posnum][8]
+   if(isRelative)
+           desiredposition = getpos("sphi") + str2num(position_listwave[posnum][7])
+   else
+           desiredposition =  str2num(position_listwave[posnum][7])
+   endif
+   if(checkDrive("sphi", desiredposition))
+           return 1
+   endif
+   cmd += " sphi " + num2str(desiredposition)
 
-       print cmd
-       appendstatemon("sth")
-      sics_cmd_cmd(cmd)
-
+   print cmd
+   appendstatemon("sth")
+  sics_cmd_cmd(cmd)
+	return 0
 End
 
 Function positionlist(numpositions, [sxmode, szmode])
@@ -3272,29 +3272,33 @@ Function/s get_dir(func)
 End
 
 
-Function wottpy(r0, d0 [, start_time, end_time])
-    variable r0, d0, start_time, end_time
+Function wottpy(r0, d0 [, start_time, end_time, pth])
+	variable r0, d0, start_time, end_time
+	string pth
 	
-	string r0s, args
+	string r0s, args, start_end_time, event_folder
+	start_end_time = ""
+	event_folder = ""
 	variable a0, a1
 	if(numtype(r0))
-	    // scratch
-	    r0s = "scratch"
+		// scratch
+	   r0s = "scratch"
 	else
 		r0s = num2str(r0)
 	endif
 	
 	if(ParamIsDefault(start_time)==0 && ParamIsDefault(end_time)==0)
-		sprintf args, "%s %d %3.2f %3.2f", r0s, d0, start_time, end_time
-	else
-		sprintf args, "%s %d", r0s, d0
+		sprintf start_end_time, "-s %3.2f -f %3.2f", start_time, end_time
 	endif
+	if(ParamIsDefault(pth) == 0)
+		sprintf event_folder, "-p '%s'", pth
+	endif
+
+	sprintf args, "%s %d %s %s", r0s, d0, start_end_time, event_folder
 	// IP10
+	// print args
 	pythonfile file="wott.py", args=args, var={"actual", a0}
-	
-	// IP9
-	// executescriptText/B/W=20 "C:/users/platypus/Desktop/wott.bat " + r0s + " " + d0s
-   //	executescriptText/B/W=20 pth + "/wott.bat " + r0s + " " + d0s
+
 
 	print "actual ",  a0
    return a0
@@ -3316,20 +3320,7 @@ End
 
 Function speak(str)
 	string str
-	string cmd
-	NVAR/z v = root:packages:platypus:SICS:pyttsx3_init
-	if(NVAR_Exists(v) == 0)
-		variable/g root:packages:platypus:SICS:pyttsx3_init
-		nvar v = root:packages:platypus:SICS:pyttsx3_init
-		v = 0
-	endif
-	if(v == 0)
-		python execute="import pyttsx3; engine=pyttsx3.init(); engine.runAndWait()"
-		v = 1
-	endif
-	
-	sprintf cmd, "engine.say('%s')", str
-	python/z execute=cmd
+	say/A=1/z/vce="Hazel" str
 End
 
 

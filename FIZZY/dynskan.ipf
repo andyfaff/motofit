@@ -14,6 +14,7 @@
 // dynskan_data
 
 function dynskan(motor, range, speed [, npnts, automatic])
+	// npnts specifies how many adjacent neutron frames are aggregated together for each scan point.
    string motor
    variable range, speed, npnts, automatic
    
@@ -70,12 +71,10 @@ function dynskan(motor, range, speed [, npnts, automatic])
 	dist_to_speed = speed * speed / accel / 2		
 	// check lower and upper bounds to see if the move would work
 	initial_pos = str2num(axeslist[motoraxisrow][2])
-   step_size = range / (npnts - 1)
 	variable/g initial_position = initial_pos
 	variable/g range_ = range
 	variable start_loc = initial_pos - range/2 - dist_to_speed
 	variable stop_loc = initial_pos + range/2 + dist_to_speed
-	variable/g step_sz = step_size
 	variable/g n_pnts = npnts
 	variable/g last_ticks = 0
 	string/g motorname = motor
@@ -194,16 +193,11 @@ end
 
 
 
-function process_dynskan([npnts])
-	// npnts - how many points are going to be in the final scan. If npnts
-	//         is not specified, it will be the number of points that was
-	//         used to run the scan.
-   variable npnts
+function process_dynskan()
    Wave dynskan_int_counts = root:packages:platypus:data:dynskan:dynskan_int_counts
    Wave dynskan_int_pos = root:packages:platypus:data:dynskan:dynskan_int_pos
 		
 	nvar n_pnts = root:packages:platypus:data:dynskan:n_pnts 
-	nvar step_sz = root:packages:platypus:data:dynskan:step_sz	
 	nvar range_ = root:packages:platypus:data:dynskan:range_
 	nvar initial_position = root:packages:platypus:data:dynskan:initial_position
 	nvar auto = root:packages:platypus:data:dynskan:auto
@@ -240,13 +234,13 @@ function process_dynskan([npnts])
 	Wave W_coef
 	ModifyGraph/W=dynskan_progress lstyle(fit_dynskan_dif_counts)=3, rgb(fit_dynskan_dif_counts)=(0,0,0)
 	dynskan_centre = W_coef[2]
-	TextBox/C/N=text0/A=MC "Peak Centre = " + num2str(W_coef[2])
+	TextBox/C/N=text0/A=MC "Peak Centre = " + num2str(hipadaba_centre)
 	print "Gauss centre at: " + num2str(W_coef[2])
 	print "Hipadaba centre at ", hipadaba_centre
 	setdatafolder savedDataFolder
 	doupdate/w=dynskan_progress
 
-	apply_any_offset(motorname, dynskan_centre, initial_position, auto)
+	apply_any_offset(motorname, hipadaba_centre, initial_position, auto)
 end
 
 
@@ -385,7 +379,7 @@ function stop_hipadaba_logging()
 end
 
 
-function process_hipadaba(node, daq, frame_agg, [miny, maxy, mint, maxt, start_frame, end_frame])
+function process_hipadaba(node, daq, frame_agg, [miny, maxy, mint, maxt, start_frame, end_frame, event_folder, freq])
 	// process the dynskan data via the hipadaba logged data and the event mode file
 	// node - hipadaba node for what you're scanning
 	// daq - DAQ_dirname for the data
@@ -394,16 +388,22 @@ function process_hipadaba(node, daq, frame_agg, [miny, maxy, mint, maxt, start_f
 	// maxy - maximum y pixel to include
 	// mint - minimum tof to include (microseconds)
 	// maxt - maximum tof to include (microseconds)
+	// event_folder - folder containing EOS.bin file
 	
 	// You have to specify both mint/miny and maxt/maxt for them to have an effect
+	// process_hipadaba(motor_to_hipadaba(motorname), trimstring(getHipaVal("/instrument/detector/daq_dirname")), n_pnts)
 	string node, daq
 	variable frame_agg
 	variable miny, maxy, mint, maxt, start_frame, end_frame
+	string event_folder
+	variable freq
 	string cmd
 	variable sz
 	string ybins = ""
 	string tbins = ""
 	string start_end_frame = ""
+	string ev_folder = ""
+	string s_freq = ""
 	if(ParamIsDefault(miny) == 0 && paramisdefault(maxy) == 0)
 		 sprintf ybins, ", ybins=(%f, %f)", miny, maxy
 	endif
@@ -413,13 +413,27 @@ function process_hipadaba(node, daq, frame_agg, [miny, maxy, mint, maxt, start_f
 	if(ParamIsDefault(start_frame)==0 && paramisdefault(end_frame)==0)
 		sprintf start_end_frame, ", start_end_frame=(%d, %d)", start_frame, end_frame
 	endif
-	
-	sprintf cmd, "import numpy as np;import hipadaba_logger; pos, det = hipadaba_logger.process_hipadaba_scan('%s', '%s', %d%s%s%s); output=np.c_[pos, np.squeeze(det)]", node, daq, frame_agg, ybins, tbins, start_end_frame
-	print(cmd)
+	if(ParamIsDefault(event_folder))
+		event_folder = "z:/cycle/current/data/histserv"
+	endif
+	sprintf ev_folder, ", event_folder='%s'", event_folder
+	if(paramisdefault(freq)==0)
+		sprintf s_freq, ", frequency=%d", freq
+	endif
+	// print node, daq, frame_agg, ybins, tbins, start_end_frame
+	print "process motion with", start_end_frame
+	sprintf cmd, "import numpy as np;import hipadaba_logger; pos, det = hipadaba_logger.process_hipadaba_scan('%s', '%s', %d%s%s%s%s%s); output=np.c_[pos, np.squeeze(det)]", node, daq, frame_agg, ybins, tbins, start_end_frame, ev_folder, s_freq
+	// print cmd
 	   
 	make/free/o output
 	python execute=cmd, array={"output", output}
 	sz = dimsize(output, 0)
+
+	newdataFolder/o root:packages
+	newdatafolder/o root:packages:platypus
+	newdatafolder/o root:packages:platypus:data
+	newdatafolder/o root:packages:platypus:data:dynskan
+	
 	make/d/o/n=(sz) root:packages:platypus:data:dynskan:hipadaba_counts = output[p][1] * 100
 	make/d/o/n=(sz) root:packages:platypus:data:dynskan:hipadaba_pos = output[p][0]
 end

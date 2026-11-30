@@ -41,7 +41,7 @@ Function autoalign(angle, direct_beam_number, height, [cycles, agg, set_z, set_s
 //	sztype : (optional, {"sztop", "sz"})
 //	    the motor to perform the height scan on. "sztop" is the default.
 //  zspeed : (optional, float)
-//      the speed at which the dynskan on the z-axis is carried out. Default is 0.05. Should be
+//      the speed at which the dynskan on the z-axis is carried out. Default is 0.1. Should be
 //      somewhere between 0.01 and 0.2.
 //	preset : (optional, float)
 //		the number of seconds for the data acquisition that is used to detect the angle
@@ -65,6 +65,15 @@ Function autoalign(angle, direct_beam_number, height, [cycles, agg, set_z, set_s
 //    out to refnx, can timeout. If that happens you can call `autoalign_stop()` and
 //    try repeating it.
 
+	//if the tertiary shutter is closed, it might be a good idea to open it.
+	if(!stringmatch(gethipaval("/instrument/status/tertiary"), "*OPEN*"))
+		Speak("Warning, tertiary shutter appears to be closed")
+		doalert 1, "WARNING, tertiary Shutter appears to be closed, you may not see any neutrons, do you want to continue?"
+		if(V_Flag==2)
+			abort
+		endif
+	endif
+	
 	// what sz motor are you scanning
 	if(paramisdefault(sztype))
 		sztype = "sztop"
@@ -99,6 +108,12 @@ Function autoalign(angle, direct_beam_number, height, [cycles, agg, set_z, set_s
 	print "SOFTZERO at start: ", sztype, " = ", gethipaVal("/sample/" + sztype + "/softzero")
 
 	appendStatemon("autoalign")
+
+	// we want to track the motor at high speed.
+    string cmd
+    sprintf cmd, "%s debug 1\n%s motorPollFast 50\n%s debug 0\n", sztype, sztype, sztype
+    sics(cmd)
+
 	ctrlnamedBackground autoaligner, proc=autoalign_runner, start, period=20
 	newdataFolder/o root:packages:platypus:SICS:autoaligner
 	string/g root:packages:platypus:SICS:autoaligner:step /N=step
@@ -117,6 +132,7 @@ Function autoalign(angle, direct_beam_number, height, [cycles, agg, set_z, set_s
 	variable/g root:packages:platypus:SICS:autoaligner:position /N=t_position
 	variable/g root:packages:platypus:SICS:autoaligner:reflect_down /N=t_reflect_down
 	variable/g root:packages:platypus:SICS:autoaligner:original_zpos /N=t_original_zpos
+	variable/g root:packages:platypus:SICS:autoaligner:original2_zpos /N=t_original2_zpos
 	variable/g root:packages:platypus:SICS:autoaligner:original_zspeed /N=t_original_zspeed
 	variable/g root:packages:platypus:SICS:autoaligner:original_sth /N=t_original_sth
 	variable/g root:packages:platypus:SICS:autoaligner:epoch_start
@@ -148,7 +164,7 @@ Function autoalign(angle, direct_beam_number, height, [cycles, agg, set_z, set_s
 		t_reflect_down = reflect_down
 	endif
 	if(paramisDefault(zspeed))
-		t_zspeed = 0.05
+		t_zspeed = 0.1
 	else
 		t_zspeed = zspeed
 		if(zspeed < 0.01 || zspeed > 0.2)
@@ -200,6 +216,7 @@ Function autoalign_runner(s)
 	NVAR preset = root:packages:platypus:SICS:autoaligner:preset
 	NVAR zspeed = root:packages:platypus:SICS:autoaligner:zspeed
 	NVAR original_zspeed = root:packages:platypus:SICS:autoaligner:original_zspeed
+	NVAR original2_zpos = root:packages:platypus:SICS:autoaligner:original2_zpos
 	NVAR position = root:packages:platypus:SICS:autoaligner:position
 	NVAR reflect_down = root:packages:platypus:SICS:autoaligner:reflect_down
 	NVAR epoch_start = root:packages:platypus:SICS:autoaligner:epoch_start
@@ -218,13 +235,16 @@ Function autoalign_runner(s)
 	string cmd
 	string output
 	variable accel
+	string pth = ""
+	variable val
 	variable dist_to_speed
+	variable freq
 
 	variable actual, offset
 	if(cycle == -3 && aas ==2)
 		// first time into the background task, need to move
-		//appendStatemon("om2th")
-		//angler(angle)
+		appendStatemon("om2th")
+		angler(angle)
 		cycle += 1
 		return 0
 	endif
@@ -236,9 +256,20 @@ Function autoalign_runner(s)
 			return 0			
 		else
 			// we have a specified position
+			Wave/t/z position_listwave = root:packages:platypus:SICS:position_listwave
+			if(!waveexists(position_listwave))
+				print "ERROR: position wave doesn't exist" 
+				autoalign_stop(to_original=1)
+		        return 1
+		    endif
+ 	        if(position < 0 || position > dimsize(position_listwave, 0) - 1)
+ 	        	print "ERROR: no such positioner line exists, halting"
+ 	        	autoalign_stop(to_original=1)
+		        return 1
+  			endif
 			positioner(position)
 			// wait for a couple of seconds for sample to start moving
-			wait(2)
+			sleep/s 1
 			cycle += 1
 			return 0
 		endif
@@ -251,7 +282,7 @@ Function autoalign_runner(s)
 		step = "height"
 		height_state = 0
 		acquire_state = 0
-		return sics("histmem mode time\nhistmem preset 1000\nnewfile HISTOGRAM_XYT scratch\nautosave 15\nhistmem start")
+		return sics("histmem mode time\nhistmem preset 1000\nnewfile HISTOGRAM_XYT scratch\nautosave 10\nhistmem start")
 	endif
 
 
@@ -272,6 +303,8 @@ Function autoalign_runner(s)
 						sztype_pos = getpos(sztype)
 						appendStatemon(sztype)
 						height_state = 1
+						// record position at start of scan
+						original2_zpos = sztype_pos
 						print "Performing height scan"
 						return run(sztype, sztype_pos - height/2 - dist_to_speed)
 						break
@@ -294,19 +327,48 @@ Function autoalign_runner(s)
 						endif
 						height_state = 3
 						epoch_finish = epoch_time()
+						// going back to start position allows time for the EOS.bin file to catch up
+						run(sztype, original2_zpos)
 						return 0
 						break
 					case 3: // at end
+						// wait until stationary
+						if(statemonstatus(sztype))
+							return 0
+						endif
 						daq_dirname = trimstring(getHipaVal("/instrument/detector/daq_dirname"))
 						// TODO check dataset_start_time_t is correct when we have chopper signal back
 						sprintf cmd, "import numpy as np;import hipadaba_logger; dct=hipadaba_logger.status_dct('%s');output=dct['dataset_start_time_t']", daq_dirname
 						python/z execute=cmd, var={"output", output}
 						dataset_start_time_t = str2num(output)
 						
-						variable freq = str2num(getHipaVal("/instrument/disk_chopper/ch1speed")) / 60
+						freq = round(str2num(getHipaVal("/instrument/disk_chopper/ch1speed")) / 60)
 						variable start_frame = ceil((epoch_start - dataset_start_time_t) * freq)
 						variable end_frame = ceil((epoch_finish - dataset_start_time_t) * freq)
-						process_hipadaba(motor_to_hipadaba(sztype), daq_dirname, agg, start_frame=start_frame, end_frame=end_frame)
+
+						pth = specialdirpath("Igor Pro User Files", 0, 1, 0)
+						pth = replacestring("\\", pth, "/")
+						pth = pth + "Python Scripts"
+
+						// download the EOS.bin file
+						val = download_EOS_bin(daq_dirname, pth)
+						if(val != 0)
+							print "ERROR: couldn't download EOS.bin file"
+							autoalign_stop(to_original=1)
+							return 1
+						endif
+						val = EOS_num_frames(daq_dirname, pth, 0)
+						// print "EOS frames = ", val, " desired start/end frames:", start_frame, end_frame
+						// we need to have the end_frame contained in the EOS.bin file.
+						// wait until it's included.
+						if(val < end_frame)
+							// sometimes the status file doesn't get updated.
+							create_local_daq()
+							s.nextRunTicks = ticks + 120
+							print "---Waiting for EOS.bin file to update---"
+							return 0
+						endif
+						process_hipadaba(motor_to_hipadaba(sztype), daq_dirname, agg, start_frame=start_frame, end_frame=end_frame, freq=freq, event_folder=pth)
 						wave hipadaba_counts = root:packages:platypus:data:dynskan:hipadaba_counts
 						wave hipadaba_pos = root:packages:platypus:data:dynskan:hipadaba_pos
 						
@@ -318,11 +380,12 @@ Function autoalign_runner(s)
 						CurveFit/q/M=2/W=0 gauss, hipadaba_counts/X=hipadaba_pos/D
 						Wave W_coef
 						variable hipadaba_centre = W_coef[2]
+						TextBox/C/N=text0/A=MC "Peak Centre = " + num2str(hipadaba_centre)
 		
 						height_state = 0
 						sics("hset " + hipadaba_path + "/speed " + num2str(original_zspeed))
 						step = "acquire"
-						print "Moving to peak centre"
+						print "Moving to ", sztype, " peak centre: ", hipadaba_centre
 						appendStatemon(sztype)
 						return run(sztype, hipadaba_centre)
 						break
@@ -345,16 +408,43 @@ Function autoalign_runner(s)
 					break
 					case 1:
 						// compare a datetime because grabbing the epoch time from python makes the GUI flash.
+						// we want at least preset seconds
 						if(igor_time + preset > datetime)
 							return 0
 						else
 							epoch_finish = epoch_time()
+							acquire_state = 2
 						endif
-						step = "height"
-						cycle += 1
+						return 0
+					break
+					case 2:	
+						// download the EOS.bin file
+						pth = specialdirpath("Igor Pro User Files", 0, 1, 0)
+						pth = replacestring("\\", pth, "/")
+						pth = pth + "Python Scripts"
+						val = download_EOS_bin(daq_dirname, pth)
+						if(val!= 0)
+							print "ERROR: couldn't download EOS.bin file"
+							autoalign_stop(to_original=1)
+							return 1
+						endif
+
+						freq = round(str2num(getHipaVal("/instrument/disk_chopper/ch1speed")) / 60)
+						val = EOS_num_frames(daq_dirname, pth, 0)
+						// print val/freq, epoch_start-dataset_start_time_t, epoch_finish-dataset_start_time_t
+						// We want the EOS.bin file to have frames past the epoch_finish time.
+						if(val/freq < epoch_finish-dataset_start_time_t)
+							// sometimes the status file doesn't get updated.
+							create_local_daq()
+							s.nextRunTicks = ticks + 120
+							print "---Waiting for EOS.bin file to update---"
+							return 0
+						endif
+						// whilst we have at least preset seconds, we may as use as much data as is in the file
+						// (use val / freq) instead of epoch_finish - dataset_start_time_t
 						print "autoalign: calculating angle"
-						print epoch_start-dataset_start_time_t, epoch_finish-dataset_start_time_t
-						actual = wottpy(NaN, direct_beam_number, start_time=epoch_start-dataset_start_time_t, end_time=epoch_finish-dataset_start_time_t)
+						actual = wottpy(NaN, direct_beam_number, start_time=epoch_start-dataset_start_time_t, end_time=val/freq, pth=pth)
+						
 						if(numtype(actual))
 							// problem with figuring out angle
 							print "Problem with autoaligning"
@@ -371,6 +461,8 @@ Function autoalign_runner(s)
 						print "APPLYING OFFSET TO STH"
 						appendStatemon("sth")
 						rel("sth", offset)
+						step = "height"
+						cycle += 1
 						return 0
 					break
 				endswitch
@@ -479,4 +571,54 @@ Function epoch_time()
 	variable times
 	python execute="import time;timenow=time.time()", var={"timenow", times}
 	return times
+End
+
+Function EOS_num_frames(daq_dirname, pth, number)
+	string daq_dirname, pth
+	variable number
+	string cmd = ""
+	variable frames
+	sprintf cmd, "from refnx.reduce.event import events;ev=events(r'%s/%s/DATASET_%d/EOS.bin')[0];val=int(ev[0][-1])", pth, daq_dirname, number
+	// print cmd
+	python execute=cmd, var={"val", frames}
+	return frames
+End
+
+
+Function download_EOS_bin(daq_dirname, pth)
+	string daq_dirname, pth
+	string cmd
+	// download the EOS.bin file
+	sprintf cmd, "import hipadaba_logger; hipadaba_logger.download_eos_bin('%s', hipadaba_folder='%s')", daq_dirname, pth
+	try
+		python execute=cmd
+		return 0
+	catch
+	    print "ERROR: couldn't download EOS.bin file"
+		return 1
+	endtry
+End
+
+
+Function create_local_daq()
+	// Writes the histogram textstatus.egi page into a DAQ directory under Python Scripts.
+	string status
+	string pth
+	string daq_dirname
+	variable dataset_num
+	variable fi
+	
+	status = graballhistostatus()
+    daq_dirname = grabHistoStatus("daq_dirname")
+	dataset_num = str2num(grabHistoStatus("DATASET_number"))
+	pth = specialdirpath("Igor Pro User Files", 0, 1, 0)
+	pth = parsefilepath(5, pth, ":", 0, 0)
+	pth = pth + "Python Scripts:" + daq_dirname + ":"
+	
+	newpath/c/o/q/z localdaq, pth
+	pth += "DATASET_" + num2str(dataset_num)
+	newpath/c/o/q/z localdaq, pth
+	open/z=2/p=localdaq fi as "status.txt"
+	fbinwrite fi, status
+	close fi
 End
